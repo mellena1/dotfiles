@@ -9,6 +9,9 @@ export KOTLIN_HOME=${KOTLIN_HOME:-/usr/share/kotlin}
 # java
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/default}
 
+# haskell
+[ -f "/home/mellena1/.ghcup/env" ] && . "/home/mellena1/.ghcup/env" # ghcup-env
+
 export EDITOR=nvim
 
 # Machine-specific opencode overrides, merged on top of the shared config.
