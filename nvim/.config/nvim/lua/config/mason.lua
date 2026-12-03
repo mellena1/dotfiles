@@ -13,5 +13,6 @@ require("mason-lspconfig").setup {
 		"graphql",
 		"gradle_ls",
 		"jdtls",
+		"hls",
 	},
 }

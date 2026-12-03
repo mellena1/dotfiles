@@ -97,4 +97,5 @@ vim.lsp.enable({
 	'graphql',
 	'gradle_ls',
 	'jdtls',
+	'hls',
 })

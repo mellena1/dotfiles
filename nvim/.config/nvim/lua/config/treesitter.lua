@@ -24,6 +24,7 @@ local parsers = {
 	"kotlin",
 	"zig",
 	"graphql",
+	"haskell",
 }
 
 local function install_parsers()

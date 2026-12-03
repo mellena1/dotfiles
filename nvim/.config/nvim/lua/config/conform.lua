@@ -10,6 +10,7 @@ require("conform").setup({
 		kotlin = { "spotless_gradle", lsp_format = "never" },
 		java = { "spotless_gradle", lsp_format = "never" },
 		graphql = { "prettier" },
+		haskell = { "ormolu" },
 		json = { "prettier" },
 		yaml = { "prettier" },
 		markdown = { "prettier" },
