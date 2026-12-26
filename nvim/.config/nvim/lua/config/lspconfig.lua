@@ -83,19 +83,5 @@ vim.lsp.config('lua_ls', {
 	},
 })
 
--- Enable all servers (lspconfig provides the base config via runtimepath)
-vim.lsp.enable({
-	'gopls',
-	'lua_ls',
-	'rust_analyzer',
-	'terraformls',
-	'ts_ls',
-	'eslint',
-	'pylsp',
-	'kotlin_lsp',
-	'zls',
-	'graphql',
-	'gradle_ls',
-	'jdtls',
-	'hls',
-})
+-- Enable servers whose toolchains are present (lspconfig provides the base config via runtimepath)
+vim.lsp.enable(require('config.toolchains').available_servers())
