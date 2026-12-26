@@ -32,7 +32,7 @@ What gets installed/stowed depends on the detected profile (see `.dotfiles/profi
 - Which config dirs get stowed lives in `.dotfiles/stow.tsv`.
 - A package/config is selected only when all of its tags are enabled.
 
-On SteamOS this gives a CLI-only setup (zsh, nvim, tmux, opencode, ghostty, and CLI tools via Homebrew); Hyprland/waybar/rofi/dunst/systemd configs and hex are skipped.
+On SteamOS this gives a CLI-only setup (zsh, nvim, tmux, opencode, ghostty, and CLI tools via Homebrew); Hyprland/waybar/rofi/dunst/systemd configs and hex are skipped. Bootstrap also sets zsh as the login shell and keeps `/etc/shells` across atomic updates via `/etc/atomic-update.conf.d/90-dotfiles-shell.conf`.
 
 Override the profile or skip individual ids/tags:
 

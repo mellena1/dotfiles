@@ -89,8 +89,19 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+activate_homebrew() {
+    if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+    elif [ -x "$HOME/.linuxbrew/bin/brew" ]; then
+        eval "$("$HOME/.linuxbrew/bin/brew" shellenv)"
+    fi
+}
+
 # Homebrew is the package backend for the SteamOS and macOS profiles.
 ensure_brew() {
+    if ! command_exists brew; then
+        activate_homebrew
+    fi
     if command_exists brew; then
         return
     fi
@@ -106,11 +117,7 @@ ensure_brew() {
         exit 1
     fi
 
-    if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
-        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-    elif [ -x "$HOME/.linuxbrew/bin/brew" ]; then
-        eval "$("$HOME/.linuxbrew/bin/brew" shellenv)"
-    fi
+    activate_homebrew
 
     if ! command_exists brew; then
         error "Homebrew installed but not found on PATH"
@@ -378,6 +385,60 @@ setup_claude_skills() {
     info "Linked ~/.claude/skills -> ../.agents/skills"
 }
 
+# On SteamOS, set zsh as the login shell and preserve /etc/shells across
+# atomic OS updates (/etc/passwd is already on SteamOS's default keep-list).
+setup_steamos_login_shell() {
+    if [ "$PROFILE" != "steamos" ] || ! grep -qi '^ID=steamos' /etc/os-release 2>/dev/null; then
+        return 0
+    fi
+
+    local zsh_path
+    zsh_path="$(command -v zsh || true)"
+    if [ -z "$zsh_path" ]; then
+        warn "zsh not found; skipping login shell setup"
+        return 0
+    fi
+
+    local user="${USER:-$(id -un)}"
+    info "Configuring zsh as login shell for $user ($zsh_path)..."
+
+    if ! sudo mkdir -p /etc/atomic-update.conf.d; then
+        warn "Could not create /etc/atomic-update.conf.d; skipping login shell setup"
+        return 0
+    fi
+
+    if ! printf '%s\n' \
+        '# Preserve /etc/shells across SteamOS atomic updates (added by dotfiles bootstrap).' \
+        '/etc/shells' |
+        sudo tee /etc/atomic-update.conf.d/90-dotfiles-shell.conf >/dev/null; then
+        warn "Could not write atomic-update keep-list; skipping login shell setup"
+        return 0
+    fi
+
+    if [ ! -f /etc/shells ] && ! sudo touch /etc/shells; then
+        warn "Could not create /etc/shells; skipping login shell setup"
+        return 0
+    fi
+
+    if ! grep -qxF "$zsh_path" /etc/shells; then
+        if ! printf '%s\n' "$zsh_path" | sudo tee -a /etc/shells >/dev/null; then
+            warn "Could not add $zsh_path to /etc/shells"
+            return 0
+        fi
+    fi
+
+    local current_shell
+    current_shell="$(getent passwd "$user" 2>/dev/null | cut -d: -f7 || true)"
+    if [ "$current_shell" != "$zsh_path" ]; then
+        if ! sudo chsh -s "$zsh_path" "$user"; then
+            warn "Could not change login shell; run: sudo chsh -s $zsh_path $user"
+            return 0
+        fi
+    fi
+
+    info "Login shell set to $zsh_path"
+}
+
 # Main installation
 main() {
     parse_args "$@"
@@ -422,6 +483,8 @@ main() {
     info "Setting up local configs..."
     setup_gitconfig_local
     setup_claude_skills
+
+    setup_steamos_login_shell
 
     echo
     info "Bootstrap complete!"
