@@ -16,6 +16,45 @@ There is an included bootstrap.sh script to install all dependencies, backup exi
 ./bootstrap.sh
 ```
 
+### Profiles and per-system selection
+
+What gets installed/stowed depends on the detected profile (see `.dotfiles/profiles.tsv`):
+
+| profile | features | package backend |
+| --- | --- | --- |
+| `steamos` | `cli linux` | Homebrew (installed automatically if missing) |
+| `arch-desktop` | `cli desktop wayland linux` | pacman + AUR |
+| `debian-desktop` | `cli desktop wayland linux` | apt |
+| `fedora-desktop` | `cli desktop wayland linux` | dnf |
+| `macos` | `cli desktop macos` | Homebrew |
+
+- Package definitions/backends live in `.dotfiles/packages.tsv`.
+- Which config dirs get stowed lives in `.dotfiles/stow.tsv`.
+- A package/config is selected only when all of its tags are enabled.
+
+On SteamOS this gives a CLI-only setup (zsh, nvim, tmux, opencode, ghostty, and CLI tools via Homebrew); Hyprland/waybar/rofi/dunst/systemd configs and hex are skipped.
+
+Override the profile or skip individual ids/tags:
+
+```bash
+./bootstrap.sh --profile steamos
+./bootstrap.sh --exclude hex,wtype
+DOTFILES_PROFILE=steamos DOTFILES_EXCLUDE=wtype ./dotfiles.sh stow
+```
+
+`--skip-packages` stows configs without installing anything. `./dotfiles.sh` manages the dotfiles without reinstalling packages:
+
+```bash
+./dotfiles.sh stow             # symlink selected packages
+./dotfiles.sh delete           # remove those symlinks
+./dotfiles.sh opencode-cli     # rebuild ~/.config/opencode/cli.json
+./dotfiles.sh enable-services  # enable selected systemd user services
+./dotfiles.sh disable-services
+./dotfiles.sh all              # stow + opencode-cli + enable-services
+```
+
+It also respects `DOTFILES_PROFILE` / `DOTFILES_EXCLUDE`.
+
 ## Local Overrides
 - `~/.gitconfig.local` - machine-specific git settings
 - `~/.zshrc-local` - machine-specific shell configuration

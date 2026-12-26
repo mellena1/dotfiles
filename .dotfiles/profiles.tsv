@@ -1,0 +1,8 @@
+# profile|features|backend
+# features: space-separated tags matched against packages.tsv / stow.tsv
+# backend: brew | pacman | apt | dnf (pacman backend also handles the aur column)
+steamos|cli linux|brew
+arch-desktop|cli desktop wayland linux|pacman
+debian-desktop|cli desktop wayland linux|apt
+fedora-desktop|cli desktop wayland linux|dnf
+macos|cli desktop macos|brew

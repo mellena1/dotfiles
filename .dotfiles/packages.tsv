@@ -1,0 +1,20 @@
+# id|tags|brew|brew_cask|pacman|aur|apt|dnf
+# Use "-" for unavailable. A row installs only when all of its tags are enabled.
+stow|cli|stow|-|stow|-|stow|stow
+zsh|cli,linux|zsh|-|zsh|-|zsh|zsh
+nvim|cli|neovim|-|neovim|-|neovim|neovim
+opencode|cli|opencode|-|opencode|-|-|-
+fzf|cli|fzf|-|fzf|-|fzf|fzf
+zoxide|cli|zoxide|-|zoxide|-|zoxide|zoxide
+eza|cli|eza|-|eza|-|eza|eza
+bat|cli|bat|-|bat|-|bat|bat
+fd|cli|fd|-|fd|-|fd-find|fd-find
+btop|cli|btop|-|btop|-|btop|btop
+duf|cli|duf|-|duf|-|duf|duf
+dust|cli|dust|-|dust|-|dust|dust
+hunk|cli|hunk|-|-|hunk-bin|-|-
+wl-clipboard|cli,linux|wl-clipboard|-|wl-clipboard|-|wl-clipboard|wl-clipboard
+wtype|cli,linux|wtype|-|wtype|-|wtype|wtype
+hex|desktop|-|anomalyco/tap/hex|-|hex-bin|-|-
+rofi-calc|desktop,wayland|-|-|-|rofi-calc|-|-
+rofi-power-menu|desktop,wayland|-|-|-|rofi-power-menu|-|-

@@ -1,0 +1,14 @@
+# stow package directory|tags
+agents|cli
+gitconfig|cli
+ghostty|cli
+nvim|cli
+opencode|cli
+rex|cli
+tmux|cli
+zsh|cli
+dunst|desktop,wayland
+hyprland|desktop,wayland
+rofi|desktop,wayland
+waybar|desktop,wayland
+systemd|desktop,linux

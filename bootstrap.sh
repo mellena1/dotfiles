@@ -20,6 +20,60 @@ error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=.dotfiles/lib.sh
+source "$SCRIPT_DIR/.dotfiles/lib.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: ./bootstrap.sh [--profile NAME] [--exclude IDS] [--skip-packages]
+
+  --profile NAME    Force a profile from .dotfiles/profiles.tsv
+                    (default: auto-detect from the OS)
+  --exclude IDS     Comma-separated package ids or tags to skip
+                    (e.g. --exclude hex,wtype)
+  --skip-packages   Only stow configs; don't install packages
+
+Environment overrides: DOTFILES_PROFILE, DOTFILES_EXCLUDE
+EOF
+}
+
+parse_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --profile)
+                DOTFILES_PROFILE="${2:?--profile needs a value}"
+                shift 2
+                ;;
+            --profile=*)
+                DOTFILES_PROFILE="${1#*=}"
+                shift
+                ;;
+            --exclude)
+                DOTFILES_EXCLUDE="${2:?--exclude needs a value}"
+                shift 2
+                ;;
+            --exclude=*)
+                DOTFILES_EXCLUDE="${1#*=}"
+                shift
+                ;;
+            --skip-packages)
+                SKIP_PACKAGES=1
+                shift
+                ;;
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            *)
+                error "Unknown argument: $1"
+                usage
+                exit 1
+                ;;
+        esac
+    done
+}
+
 # Detect OS
 detect_os() {
     case "$(uname -s)" in
@@ -35,35 +89,170 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
-# Install stow
-install_stow() {
-    if command_exists stow; then
-        info "GNU Stow already installed"
+# Homebrew is the package backend for the SteamOS and macOS profiles.
+ensure_brew() {
+    if command_exists brew; then
         return
     fi
 
-    info "Installing GNU Stow..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm stow
-            elif command_exists apt-get; then
-                sudo apt-get update && sudo apt-get install -y stow
-            elif command_exists dnf; then
-                sudo dnf install -y stow
-            else
-                error "Unsupported Linux package manager"
+    if [ "$OS" = "macOS" ]; then
+        error "Homebrew not found. Install from https://brew.sh"
+        exit 1
+    fi
+
+    info "Installing Homebrew (Linux)..."
+    if ! NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; then
+        error "Homebrew installation failed"
+        exit 1
+    fi
+
+    if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+    elif [ -x "$HOME/.linuxbrew/bin/brew" ]; then
+        eval "$("$HOME/.linuxbrew/bin/brew" shellenv)"
+    fi
+
+    if ! command_exists brew; then
+        error "Homebrew installed but not found on PATH"
+        error "Add: eval \"\$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\" to your shell config"
+        exit 1
+    fi
+}
+
+ensure_backend() {
+    case "$BACKEND" in
+        brew)
+            ensure_brew
+            ;;
+        pacman)
+            if ! command_exists pacman; then
+                error "pacman not found"
                 exit 1
             fi
             ;;
-        macOS)
-            if ! command_exists brew; then
-                error "Homebrew not found. Install from https://brew.sh"
+        apt)
+            if ! command_exists apt-get; then
+                error "apt-get not found"
                 exit 1
             fi
-            brew install stow
+            sudo apt-get update || warn "apt-get update failed; continuing"
+            ;;
+        dnf)
+            if ! command_exists dnf; then
+                error "dnf not found"
+                exit 1
+            fi
+            ;;
+        *)
+            error "Unknown package backend: $BACKEND"
+            exit 1
             ;;
     esac
+}
+
+# Best-effort install: a failure is reported but doesn't stop the bootstrap.
+try_install() {
+    local desc="$1"
+    shift
+    info "Installing $desc..."
+    if ! "$@"; then
+        warn "Failed to install $desc; continuing"
+        return 1
+    fi
+}
+
+install_pacman_pkg() {
+    local id="$1" pkg="$2"
+    if command_exists yay; then
+        try_install "$id" yay -S --needed --noconfirm "$pkg" || true
+    elif command_exists paru; then
+        try_install "$id" paru -S --needed --noconfirm "$pkg" || true
+    else
+        try_install "$id" sudo pacman -S --needed --noconfirm "$pkg" || true
+    fi
+}
+
+install_aur_pkg() {
+    local id="$1" pkg="$2"
+
+    if command_exists yay; then
+        try_install "$id" yay -S --needed --noconfirm "$pkg" || true
+    elif command_exists paru; then
+        try_install "$id" paru -S --needed --noconfirm "$pkg" || true
+    elif command_exists pacman && pacman -Q "$pkg" >/dev/null 2>&1; then
+        info "$id already installed"
+    elif command_exists pacman; then
+        info "Installing $id from AUR..."
+        local tmpdir
+        tmpdir="$(mktemp -d)"
+        if git clone "https://aur.archlinux.org/$pkg.git" "$tmpdir/$pkg" &&
+            (cd "$tmpdir/$pkg" && makepkg -si --noconfirm); then
+            info "Installed $id"
+        else
+            warn "Failed to install $id from AUR; continuing"
+        fi
+        rm -rf "$tmpdir"
+    else
+        warn "Cannot install $id: no pacman/AUR helper available"
+    fi
+}
+
+not_none() {
+    [ -n "$1" ] && [ "$1" != "-" ]
+}
+
+# install_manifest_package <id> <brew> <brew_cask> <pacman> <aur> <apt> <dnf>
+install_manifest_package() {
+    local id="$1" brew="$2" cask="$3" pacman="$4" aur="$5" apt="$6" dnf="$7"
+
+    case "$BACKEND" in
+        brew)
+            if not_none "$brew"; then
+                try_install "$id" brew install "$brew" || true
+            elif not_none "$cask"; then
+                try_install "$id" brew install --cask "$cask" || true
+            else
+                info "Skipping $id (not available via Homebrew)"
+            fi
+            ;;
+        pacman)
+            if not_none "$pacman"; then
+                install_pacman_pkg "$id" "$pacman"
+            elif not_none "$aur"; then
+                install_aur_pkg "$id" "$aur"
+            else
+                info "Skipping $id (not available via pacman/AUR)"
+            fi
+            ;;
+        apt)
+            if not_none "$apt"; then
+                try_install "$id" sudo apt-get install -y "$apt" || true
+            else
+                info "Skipping $id (not available via apt)"
+            fi
+            ;;
+        dnf)
+            if not_none "$dnf"; then
+                try_install "$id" sudo dnf install -y "$dnf" || true
+            else
+                info "Skipping $id (not available via dnf)"
+            fi
+            ;;
+    esac
+}
+
+# Install packages from the manifest that match the active profile/excludes.
+install_packages() {
+    ensure_backend
+
+    local id tags brew cask pacman aur apt dnf
+    while IFS='|' read -r id tags brew cask pacman aur apt dnf; do
+        case "$id" in ''|'#'*) continue ;; esac
+        if ! matches_selection "$id" "$tags"; then
+            continue
+        fi
+        install_manifest_package "$id" "$brew" "$cask" "$pacman" "$aur" "$apt" "$dnf"
+    done < "$DOTFILES_META/packages.tsv"
 }
 
 # Install oh-my-zsh
@@ -104,350 +293,6 @@ install_zsh_plugins() {
     else
         info "zsh-syntax-highlighting already installed"
     fi
-}
-
-# Install fzf
-install_fzf() {
-    if command_exists fzf; then
-        info "fzf already installed"
-        return
-    fi
-
-    info "Installing fzf..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm fzf
-            elif command_exists apt-get; then
-                sudo apt-get install -y fzf
-            elif command_exists dnf; then
-                sudo dnf install -y fzf
-            fi
-            ;;
-        macOS)
-            brew install fzf
-            ;;
-    esac
-}
-
-# Install zoxide
-install_zoxide() {
-    if command_exists zoxide; then
-        info "zoxide already installed"
-        return
-    fi
-
-    info "Installing zoxide..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm zoxide
-            elif command_exists apt-get; then
-                sudo apt-get install -y zoxide
-            elif command_exists dnf; then
-                sudo dnf install -y zoxide
-            fi
-            ;;
-        macOS)
-            brew install zoxide
-            ;;
-    esac
-}
-
-# Install eza
-install_eza() {
-    if command_exists eza; then
-        info "eza already installed"
-        return
-    fi
-
-    info "Installing eza..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm eza
-            elif command_exists apt-get; then
-                sudo apt-get install -y eza
-            elif command_exists dnf; then
-                sudo dnf install -y eza
-            fi
-            ;;
-        macOS)
-            brew install eza
-            ;;
-    esac
-}
-
-# Install bat
-install_bat() {
-    if command_exists bat; then
-        info "bat already installed"
-        return
-    fi
-
-    info "Installing bat..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm bat
-            elif command_exists apt-get; then
-                sudo apt-get install -y bat
-            elif command_exists dnf; then
-                sudo dnf install -y bat
-            fi
-            ;;
-        macOS)
-            brew install bat
-            ;;
-    esac
-}
-
-# Install fd
-install_fd() {
-    if command_exists fd; then
-        info "fd already installed"
-        return
-    fi
-
-    info "Installing fd..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm fd
-            elif command_exists apt-get; then
-                sudo apt-get install -y fd-find
-            elif command_exists dnf; then
-                sudo dnf install -y fd-find
-            fi
-            ;;
-        macOS)
-            brew install fd
-            ;;
-    esac
-}
-
-# Install hunk
-install_hunk() {
-    if command_exists hunk; then
-        info "hunk already installed"
-        return
-    fi
-
-    info "Installing hunk..."
-    case "$OS" in
-        Linux)
-            if command_exists yay; then
-                yay -S --noconfirm hunk-bin
-            elif command_exists paru; then
-                paru -S --noconfirm hunk-bin
-            elif command_exists pacman; then
-                info "Installing hunk-bin from AUR..."
-                local tmpdir=$(mktemp -d)
-                git clone https://aur.archlinux.org/hunk-bin.git "$tmpdir/hunk-bin"
-                cd "$tmpdir/hunk-bin"
-                makepkg -si --noconfirm
-                cd - > /dev/null
-                rm -rf "$tmpdir"
-            else
-                warn "hunk not available via a known package manager, falling back to npm"
-                npm install -g hunkdiff
-            fi
-            ;;
-        macOS)
-            brew install hunk
-            ;;
-    esac
-}
-
-# Install hex (voice dictation)
-install_hex() {
-    if command_exists hex; then
-        info "hex already installed"
-    else
-        info "Installing hex..."
-        case "$OS" in
-            Linux)
-                if command_exists yay; then
-                    yay -S --noconfirm hex-bin
-                elif command_exists paru; then
-                    paru -S --noconfirm hex-bin
-                elif command_exists pacman; then
-                    info "Installing hex-bin from AUR..."
-                    local tmpdir=$(mktemp -d)
-                    git clone https://aur.archlinux.org/hex-bin.git "$tmpdir/hex-bin"
-                    cd "$tmpdir/hex-bin"
-                    makepkg -si --noconfirm
-                    cd - > /dev/null
-                    rm -rf "$tmpdir"
-                else
-                    curl -fsSL https://anoma.ly/hex/install-linux.sh | sh
-                fi
-                ;;
-            macOS)
-                brew install --cask anomalyco/tap/hex
-                ;;
-        esac
-    fi
-
-    # Wayland clipboard/paste helpers required by Hex on Linux
-    if [ "$OS" = "Linux" ]; then
-        if ! command_exists wl-copy || ! command_exists wtype; then
-            info "Installing Wayland paste helpers (wl-clipboard, wtype)..."
-            if command_exists yay; then
-                yay -S --needed --noconfirm wl-clipboard wtype
-            elif command_exists paru; then
-                paru -S --needed --noconfirm wl-clipboard wtype
-            elif command_exists pacman; then
-                sudo pacman -S --needed --noconfirm wl-clipboard wtype
-            elif command_exists apt-get; then
-                sudo apt-get install -y wl-clipboard wtype
-            elif command_exists dnf; then
-                sudo dnf install -y wl-clipboard wtype
-            fi
-        fi
-    fi
-}
-
-# Install btop
-install_btop() {
-    if command_exists btop; then
-        info "btop already installed"
-        return
-    fi
-
-    info "Installing btop..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm btop
-            elif command_exists apt-get; then
-                sudo apt-get install -y btop
-            elif command_exists dnf; then
-                sudo dnf install -y btop
-            fi
-            ;;
-        macOS)
-            brew install btop
-            ;;
-    esac
-}
-
-# Install duf
-install_duf() {
-    if command_exists duf; then
-        info "duf already installed"
-        return
-    fi
-
-    info "Installing duf..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm duf
-            elif command_exists apt-get; then
-                sudo apt-get install -y duf
-            elif command_exists dnf; then
-                sudo dnf install -y duf
-            fi
-            ;;
-        macOS)
-            brew install duf
-            ;;
-    esac
-}
-
-# Install dust
-install_dust() {
-    if command_exists dust; then
-        info "dust already installed"
-        return
-    fi
-
-    info "Installing dust..."
-    case "$OS" in
-        Linux)
-            if command_exists pacman; then
-                sudo pacman -S --noconfirm dust
-            elif command_exists apt-get; then
-                sudo apt-get install -y dust
-            elif command_exists dnf; then
-                sudo dnf install -y dust
-            fi
-            ;;
-        macOS)
-            brew install dust
-            ;;
-    esac
-}
-
-# Install rofi-calc plugin
-install_rofi_calc() {
-    if command_exists rofi && rofi -help 2>&1 | grep -q "calc"; then
-        info "rofi-calc already installed"
-        return
-    fi
-
-    info "Installing rofi-calc..."
-    case "$OS" in
-        Linux)
-            if command_exists yay; then
-                yay -S --noconfirm rofi-calc
-            elif command_exists paru; then
-                paru -S --noconfirm rofi-calc
-            elif command_exists pacman; then
-                # Try to install from AUR manually
-                info "Installing rofi-calc from AUR..."
-                local tmpdir=$(mktemp -d)
-                git clone https://aur.archlinux.org/rofi-calc.git "$tmpdir/rofi-calc"
-                cd "$tmpdir/rofi-calc"
-                makepkg -si --noconfirm
-                cd - > /dev/null
-                rm -rf "$tmpdir"
-            else
-                warn "rofi-calc requires an AUR helper (yay/paru) on Arch-based systems"
-                warn "Please install manually: https://github.com/svenstaro/rofi-calc"
-            fi
-            ;;
-        macOS)
-            warn "rofi-calc not available on macOS via Homebrew"
-            warn "Please install manually if needed"
-            ;;
-    esac
-}
-
-# Install rofi-power-menu
-install_rofi_power_menu() {
-    if command_exists rofi-power-menu; then
-        info "rofi-power-menu already installed"
-        return
-    fi
-
-    info "Installing rofi-power-menu..."
-    case "$OS" in
-        Linux)
-            if command_exists yay; then
-                yay -S --noconfirm rofi-power-menu
-            elif command_exists paru; then
-                paru -S --noconfirm rofi-power-menu
-            elif command_exists pacman; then
-                # Try to install from AUR manually
-                info "Installing rofi-power-menu from AUR..."
-                local tmpdir=$(mktemp -d)
-                git clone https://aur.archlinux.org/rofi-power-menu.git "$tmpdir/rofi-power-menu"
-                cd "$tmpdir/rofi-power-menu"
-                makepkg -si --noconfirm
-                cd - > /dev/null
-                rm -rf "$tmpdir"
-            else
-                warn "rofi-power-menu requires an AUR helper (yay/paru) on Arch-based systems"
-                warn "Please install manually: https://github.com/jluttine/rofi-power-menu"
-            fi
-            ;;
-        macOS)
-            warn "rofi-power-menu not available on macOS via Homebrew"
-            warn "Please install manually if needed"
-            ;;
-    esac
 }
 
 # Backup existing configs
@@ -499,17 +344,10 @@ EOF
     info "Edit ~/.gitconfig.local for machine-specific git settings"
 }
 
-# Run stow
+# Run stow for the packages selected by the active profile.
 run_stow() {
-    local dotfiles_dir="$(cd "$(dirname "$0")" && pwd)"
-
-    info "Stowing dotfiles from $dotfiles_dir..."
-    cd "$dotfiles_dir"
-
-    # All packages in one invocation. Stowing them one at a time would break
-    # packages that share a target directory: restowing one unlinks the other's
-    # entries first (agents/ and agents-local/ both populate ~/.agents/skills).
-    stow --verbose --target="$HOME" --restow */
+    info "Stowing dotfiles from $DOTFILES_DIR..."
+    DOTFILES_PROFILE="$PROFILE" DOTFILES_EXCLUDE="${DOTFILES_EXCLUDE:-}" "$DOTFILES_DIR/dotfiles.sh" stow
 }
 
 # ~/.claude is not a stow package (it holds runtime state), so this one link is
@@ -542,6 +380,8 @@ setup_claude_skills() {
 
 # Main installation
 main() {
+    parse_args "$@"
+
     info "Starting dotfiles bootstrap..."
     echo
 
@@ -552,24 +392,26 @@ main() {
         exit 1
     fi
 
-    info "Installing dependencies..."
-    install_stow
-    install_fzf
-    install_zoxide
-    install_eza
-    install_bat
-    install_fd
-    install_hunk
-    install_hex
-    install_btop
-    install_duf
-    install_dust
-    install_rofi_calc
-    install_rofi_power_menu
+    PROFILE="$(detect_profile)"
+    PROFILE_FEATURES="$(profile_features "$PROFILE")"
+    BACKEND="$(profile_backend "$PROFILE")"
+    info "Profile: $PROFILE (features: $PROFILE_FEATURES, backend: $BACKEND)"
+    if [ -n "${DOTFILES_EXCLUDE:-}" ]; then
+        info "Excluding: $DOTFILES_EXCLUDE"
+    fi
 
-    info "Setting up shell environment..."
-    install_oh_my_zsh
-    install_zsh_plugins
+    if [ "${SKIP_PACKAGES:-0}" = "1" ]; then
+        info "Skipping package installation"
+    else
+        info "Installing dependencies..."
+        install_packages
+    fi
+
+    if has_feature cli; then
+        info "Setting up shell environment..."
+        install_oh_my_zsh
+        install_zsh_plugins
+    fi
 
     info "Backing up existing configs..."
     backup_configs
