@@ -68,7 +68,7 @@
       "format": "<span color='#8A2BE2'> </span> {}%"
     },
     "custom/backlight": {
-      "exec": "bash /home/mellena1/.config/waybar/scripts/backlight-module.sh",
+      "exec": "bash \"$HOME/.config/waybar/scripts/backlight-module.sh\"",
       "exec-if": "ls /sys/class/backlight/*/brightness 2>/dev/null",
       "format": "{icon} {text}%",
       "return-type": "json",
@@ -135,13 +135,13 @@
       "on-click-right": "foot -a pw-top pw-top"
     },
     "custom/cpu": {
-      "exec": "bash /home/mellena1/.config/waybar/scripts/cpu-module.sh",
+      "exec": "bash \"$HOME/.config/waybar/scripts/cpu-module.sh\"",
       "format": "<span color='#4287f5'> </span> {}",
       "return-type": "json",
       "interval": 5
     },
     "custom/gpu": {
-      "exec": "bash /home/mellena1/.config/waybar/scripts/gpu-module.sh 2>/dev/null",
+      "exec": "bash \"$HOME/.config/waybar/scripts/gpu-module.sh\" 2>/dev/null",
       "exec-if": "command -v nvidia-smi",
       "format": "<span color='#76b900'>󰾲</span> {}",
       "return-type": "json",
