@@ -111,8 +111,14 @@ ensure_brew() {
         exit 1
     fi
 
+    local installer
+    local -a install_args=()
+    if [ "$PROFILE" = aws-linux ]; then
+        install_args=(--path "$HOME/.linuxbrew")
+    fi
     info "Installing Homebrew (Linux)..."
-    if ! NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; then
+    if ! installer=$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh) ||
+        ! NONINTERACTIVE=1 /bin/bash -c "$installer" homebrew-install "${install_args[@]}" </dev/null; then
         error "Homebrew installation failed"
         exit 1
     fi
@@ -121,7 +127,7 @@ ensure_brew() {
 
     if ! command_exists brew; then
         error "Homebrew installed but not found on PATH"
-        error "Add: eval \"\$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\" to your shell config"
+        error "Add Homebrew's bin directory to your shell PATH"
         exit 1
     fi
 }
@@ -258,6 +264,9 @@ install_packages() {
         if ! matches_selection "$id" "$tags"; then
             continue
         fi
+        if [ "$PROFILE" = aws-linux ] && command_exists "$id"; then
+            continue
+        fi
         install_manifest_package "$id" "$brew" "$cask" "$pacman" "$aur" "$apt" "$dnf"
     done < "$DOTFILES_META/packages.tsv"
 }
@@ -321,6 +330,7 @@ backup_configs() {
     done
 
     if [ "$needs_backup" = true ]; then
+        DOTFILES_BACKUP_DIR="$backup_dir"
         info "Backup complete at $backup_dir"
     fi
 }
@@ -351,10 +361,20 @@ EOF
     info "Edit ~/.gitconfig.local for machine-specific git settings"
 }
 
+restore_missing_configs() {
+    [ -n "${DOTFILES_BACKUP_DIR:-}" ] || return 0
+    local file
+    for file in .gitconfig .tmux.conf; do
+        if [ ! -e "$HOME/$file" ] && [ ! -L "$HOME/$file" ] && [ -f "$DOTFILES_BACKUP_DIR/$file" ]; then
+            cp -p -- "$DOTFILES_BACKUP_DIR/$file" "$HOME/$file"
+        fi
+    done
+}
+
 # Run stow for the packages selected by the active profile.
 run_stow() {
     info "Stowing dotfiles from $DOTFILES_DIR..."
-    DOTFILES_PROFILE="$PROFILE" DOTFILES_EXCLUDE="${DOTFILES_EXCLUDE:-}" "$DOTFILES_DIR/dotfiles.sh" stow
+    DOTFILES_PROFILE="$PROFILE" DOTFILES_EXCLUDE="${DOTFILES_EXCLUDE:-}" "$SCRIPT_DIR/dotfiles.sh" stow
 }
 
 # ~/.claude is not a stow package (it holds runtime state), so this one link is
@@ -456,6 +476,12 @@ main() {
     PROFILE="$(detect_profile)"
     PROFILE_FEATURES="$(profile_features "$PROFILE")"
     BACKEND="$(profile_backend "$PROFILE")"
+    if [ "$PROFILE" = aws-linux ]; then
+        export HOMEBREW_NO_SUDO=1
+        export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
+        export DOTFILES_EXCLUDE="wl-clipboard,wtype${DOTFILES_EXCLUDE:+,$DOTFILES_EXCLUDE}"
+        activate_homebrew
+    fi
     info "Profile: $PROFILE (features: $PROFILE_FEATURES, backend: $BACKEND)"
     if [ -n "${DOTFILES_EXCLUDE:-}" ]; then
         info "Excluding: $DOTFILES_EXCLUDE"
@@ -478,17 +504,29 @@ main() {
     backup_configs
 
     info "Setting up dotfiles..."
-    run_stow
+    if ! run_stow; then
+        if [ "$PROFILE" = aws-linux ]; then
+            restore_missing_configs
+        fi
+        exit 1
+    fi
 
     info "Setting up local configs..."
     setup_gitconfig_local
     setup_claude_skills
 
     setup_steamos_login_shell
+    if [ "$PROFILE" = aws-linux ] && matches_selection opencode cli; then
+        "$SCRIPT_DIR/dotfiles.sh" opencode-cli
+    fi
 
     echo
     info "Bootstrap complete!"
-    info "Please restart your shell or run: exec zsh"
+    if [ "$PROFILE" = aws-linux ] && [ -x "$HOME/.linuxbrew/bin/zsh" ]; then
+        info "Start Zsh with: exec \"$HOME/.linuxbrew/bin/zsh\""
+    else
+        info "Please restart your shell or run: exec zsh"
+    fi
 }
 
 main "$@"

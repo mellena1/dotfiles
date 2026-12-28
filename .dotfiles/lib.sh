@@ -2,8 +2,8 @@
 # Shared profile/feature selection for bootstrap.sh and dotfiles.sh.
 # Sourced, not executed directly.
 
-DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DOTFILES_META="$DOTFILES_DIR/.dotfiles"
+DOTFILES_META="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES_DIR="${DOTFILES_ROOT:-$(dirname "$DOTFILES_META")}"
 
 # Print the active profile name. DOTFILES_PROFILE overrides auto-detection.
 detect_profile() {
@@ -21,6 +21,8 @@ detect_profile() {
 
     if [ -r /etc/os-release ] && grep -qi '^ID=steamos' /etc/os-release; then
         printf 'steamos\n'
+    elif [ -r /etc/os-release ] && grep -Eq '^ID=(amzn|"amzn")$' /etc/os-release; then
+        printf 'aws-linux\n'
     elif command -v pacman >/dev/null 2>&1; then
         printf 'arch-desktop\n'
     elif command -v apt-get >/dev/null 2>&1; then

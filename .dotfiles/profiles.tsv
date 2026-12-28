@@ -5,4 +5,5 @@ steamos|cli linux|brew
 arch-desktop|cli desktop wayland linux|pacman
 debian-desktop|cli desktop wayland linux|apt
 fedora-desktop|cli desktop wayland linux|dnf
+aws-linux|cli linux|brew
 macos|cli desktop macos|brew

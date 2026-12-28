@@ -55,12 +55,12 @@ cmd_stow() {
         return
     fi
     echo "Stowing (profile: $PROFILE): ${STOW_PACKAGES[*]}"
-    stow --verbose --target="$HOME" --restow --no-folding "${STOW_PACKAGES[@]}"
+    stow --verbose --dir="$DOTFILES_DIR" --target="$HOME" --restow --no-folding "${STOW_PACKAGES[@]}"
 }
 
 cmd_delete() {
     echo "Deleting stow links (profile: $PROFILE): ${STOW_PACKAGES[*]}"
-    stow --verbose --target="$HOME" --delete --no-folding "${STOW_PACKAGES[@]}"
+    stow --verbose --dir="$DOTFILES_DIR" --target="$HOME" --delete --no-folding "${STOW_PACKAGES[@]}"
 }
 
 # cli.json can't be stowed (opencode rewrites it in place), so build it instead.
@@ -113,7 +113,7 @@ cmd_disable_services() {
         for svc in "${services[@]}"; do
             systemctl --user disable --now "$svc" || true
         done
-        stow --target="$HOME" --restow --no-folding systemd
+        stow --dir="$DOTFILES_DIR" --target="$HOME" --restow --no-folding systemd
         systemctl --user daemon-reload
     else
         echo "systemd not running, skipping service disable"

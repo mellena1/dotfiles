@@ -26,6 +26,7 @@ What gets installed/stowed depends on the detected profile (see `.dotfiles/profi
 | `arch-desktop` | `cli desktop wayland linux` | pacman + AUR |
 | `debian-desktop` | `cli desktop wayland linux` | apt |
 | `fedora-desktop` | `cli desktop wayland linux` | dnf |
+| `aws-linux` | `cli linux` | Homebrew (user-local on x86-64 Amazon Linux) |
 | `macos` | `cli desktop macos` | Homebrew |
 
 - Package definitions/backends live in `.dotfiles/packages.tsv`.
@@ -54,6 +55,11 @@ DOTFILES_PROFILE=steamos DOTFILES_EXCLUDE=wtype ./dotfiles.sh stow
 ```
 
 It also respects `DOTFILES_PROFILE` / `DOTFILES_EXCLUDE`.
+
+On x86-64 Amazon Linux, bootstrap auto-detects `aws-linux`; you can also pass
+`./bootstrap.sh --profile aws-linux`. It reuses Homebrew if present; otherwise
+it installs Homebrew into `~/.linuxbrew` without root. It leaves existing CLI
+tools in place and skips desktop packages and user services.
 
 ## Local Overrides
 - `~/.gitconfig.local` - machine-specific git settings
