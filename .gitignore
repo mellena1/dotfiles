@@ -3,6 +3,8 @@ nvim/.config/nvim/nvim-pack-lock.json
 hyprland/.config/hypr/scripts/
 
 ghostty/.config/ghostty/config.local
+gitconfig/.gitconfig.local
+zsh/.zshrc-local
 opencode/.config/opencode/*.local.json*
 # ...but do track the committed template for it
 !opencode/.config/opencode/*.local.jsonc.example
