@@ -510,13 +510,14 @@ main() {
         fi
         exit 1
     fi
+    DOTFILES_PROFILE="$PROFILE" DOTFILES_EXCLUDE="${DOTFILES_EXCLUDE:-}" "$SCRIPT_DIR/dotfiles.sh" enable-services
 
     info "Setting up local configs..."
     setup_gitconfig_local
     setup_claude_skills
 
     setup_steamos_login_shell
-    if [ "$PROFILE" = aws-linux ] && matches_selection opencode cli; then
+    if matches_selection opencode cli; then
         "$SCRIPT_DIR/dotfiles.sh" opencode-cli
     fi
 
