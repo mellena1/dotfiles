@@ -1,5 +1,5 @@
 -- Machine-specific sub-configs (gitignored, may not exist on all machines)
--- monitors.lua: NVIDIA env, monitor layout, xrandr/dbus setup
+-- monitors.lua: monitor layout and xrandr/dbus setup
 -- workspaces.lua: workspace-to-monitor assignments
 pcall(require, "monitors")
 pcall(require, "workspaces")

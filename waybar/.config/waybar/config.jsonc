@@ -142,9 +142,9 @@
     },
     "custom/gpu": {
       "exec": "bash \"$HOME/.config/waybar/scripts/gpu-module.sh\" 2>/dev/null",
-      "exec-if": "command -v nvidia-smi",
-      "format": "<span color='#76b900'>󰾲</span> {}",
+      "format": "<span color='#ed1c24'>󰾲</span> {}",
       "return-type": "json",
+      "hide-empty-text": true,
       "interval": 5
     },
     "idle_inhibitor": {
